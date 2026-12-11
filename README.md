@@ -70,7 +70,7 @@ Available on that site called the Modrinth.
 
 Echos of the Past was conceived, designed and directed by RegTheGalah, with generative AI used to implement the source code.
 
-The mod's concepts, gameplay mechanics, feature selection and creative direction were my own. Throughout the 7 months of development, I personally tested the mod in-game, identified bugs and directed changes and improvements until the project met my intended vision.
+The mod's concepts, gameplay mechanics, feature selection and creative direction were my own. Throughout the 7 months of development, I personally tested the mod in-game, identified bugs and directed changes and improvements until I got what a wanted, a cool mod. At the end of the day I have something that I wanted to see in minecraft for a very long time. 
 
 The source code is freely available under the MIT License for anyone interested in learning from, modifying or continuing the project.
 
