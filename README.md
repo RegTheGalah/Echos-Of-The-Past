@@ -66,6 +66,14 @@ Records clips at random intervals, regardless of player activity, preserving eve
 
 Available on that site called the Modrinth.
 
+## AI Disclosure
+
+Echos of the Past was conceived, designed and directed by RegTheGalah, with generative AI used to implement the source code.
+
+The mod's concepts, gameplay mechanics, feature selection and creative direction were my own. Throughout the 7 months of development, I personally tested the mod in-game, identified bugs and directed changes and improvements until the project met my intended vision.
+
+The source code is freely available under the MIT License for anyone interested in learning from, modifying or continuing the project.
+
 ## Source Code and Licence
 
 This project is distributed under the MIT License.
