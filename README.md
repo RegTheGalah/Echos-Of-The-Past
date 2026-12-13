@@ -60,7 +60,7 @@ Records clips at random intervals, regardless of player activity, preserving eve
 
 - Minecraft: 1.21.1
 - Mod Loader: NeoForge
-- Mod Version: 1.0.0
+- Mod Version: 1.0.1
 
 ## Download
 
