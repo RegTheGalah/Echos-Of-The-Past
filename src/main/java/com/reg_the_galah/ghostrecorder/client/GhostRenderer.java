@@ -238,13 +238,8 @@ public class GhostRenderer extends LivingEntityRenderer<GhostEntity, PlayerModel
 
     @Override
     public ResourceLocation getTextureLocation(GhostEntity e) {
-        var player = Minecraft.getInstance().player;
-        if (player != null) {
-            try {
-                var skin = player.getSkin();
-                if (skin != null && skin.texture() != null) return skin.texture();
-            } catch (Exception ex) {}
-        }
+        var skin = GhostSkinManager.resolve(e);
+        if (skin != null && skin.texture() != null) return skin.texture();
         return ResourceLocation.withDefaultNamespace("textures/entity/player/wide/steve.png");
     }
 
