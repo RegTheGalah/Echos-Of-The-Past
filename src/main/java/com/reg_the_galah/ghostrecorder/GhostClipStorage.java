@@ -217,6 +217,7 @@ public class GhostClipStorage {
             }
             CompoundTag tag = GhostClip.write(clip, provider);
             NbtIo.writeCompressed(tag, file);
+            com.reg_the_galah.ghostrecorder.client.Playback.saved(file);
         } catch (Exception ex) {
             System.out.println("[Ghost] Save clip failed: " + ex.getMessage());
             ex.printStackTrace();

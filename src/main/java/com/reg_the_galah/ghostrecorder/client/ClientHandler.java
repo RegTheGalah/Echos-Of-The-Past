@@ -70,8 +70,7 @@ public class ClientHandler {
     // worldName stays "" for now - user keeps singleplayer as "Singleplayer" for privacy.
     static String autoServerName = "";
     static String autoWorldName = "";
-    static List<GhostClip> clipPool = new ArrayList<>(); // in-memory newest clips, disk keeps all if unlimited
-    static boolean clipsLoaded = false;
+    static List<GhostClip> clipPool = new ArrayList<>(); // one pending selection during final validation
     static long lastPoolRefreshTick = 0;
     static long tickCounter = 0;
     static List<GhostPlayback> activeGhosts = new ArrayList<>();
@@ -353,27 +352,8 @@ public class ClientHandler {
         } catch (Exception ex) {
             System.out.println("[Ghost] Auto save failed: " + ex.getMessage());
         }
-        // Add to in-memory pool, cap to 200 to avoid OOM even if disk is unlimited.
-        // Evict a RANDOM entry (not oldest) so the pool stays a random sample across all time,
-        // otherwise after a year the pool would always be just the newest 200 and you'd never see a year-old clip.
-        // Never evict a clip that is currently playing.
-        clipPool.add(clip);
-        if (clipPool.size() > 200) {
-            var playingFrames = new java.util.HashSet<>();
-            for (var g : activeGhosts) playingFrames.add(g.frames);
-            var evictable = new ArrayList<Integer>();
-            for (int i = 0; i < clipPool.size() - 1; i++) { // don't evict the just-added clip (last)
-                if (!playingFrames.contains(clipPool.get(i).frames())) evictable.add(i);
-            }
-            if (!evictable.isEmpty()) {
-                int idx = evictable.get((int)(Math.random() * evictable.size()));
-                clipPool.remove(idx);
-            } else {
-                clipPool.remove(0);
-            }
-        }
+        Playback.afterSave();
     }
-
 
     // ---------- MANUAL RECORDING ----------
 
@@ -540,80 +520,6 @@ public class ClientHandler {
 
     public static boolean isManualRecording() { return isRecording; }
 
-    private static void loadClipPool(Minecraft mc) {
-        if (clipsLoaded) return;
-        clipsLoaded = true;
-        // DIAGNOSTIC: tell the player exactly where clips live in THIS launch.
-        // IntelliJ runClient = <project>/run/ghostrecorder/clips
-        // Production = <launcher instance>/minecraft/ghostrecorder/clips  (NOT always %appdata%/.minecraft)
-        // If you check .minecraft but your launcher uses its own instance folder, you will see nothing there
-        // even though saves are working - this message shows the real folder.
-        try {
-            var dir = GhostClipStorage.clipsDir().toAbsolutePath();
-            System.out.println("[Ghost] Clips folder: " + dir);
-        } catch (Exception ignored) {}
-        try {
-            var provider = mc.level.registryAccess();
-            var files = GhostClipStorage.listFiles();
-            // SHUFFLE ACROSS ALL TIME: don't just load newest 200, otherwise after a year
-            // you'd never see a clip from a year ago - it would sit on disk forever.
-            // Shuffle all files, then load 200 random ones. Each join you get a different
-            // random sample across your whole history. Periodic refresh (below) keeps shuffling
-            // during a long session too.
-            java.util.Collections.shuffle(files);
-            int toLoad = Math.min(files.size(), 200);
-            for (int i = 0; i < toLoad; i++) {
-                var c = GhostClipStorage.load(files.get(i), provider);
-                if (c != null) clipPool.add(c);
-            }
-            // Pool stays shuffled - no oldest-first sort, otherwise we'd re-bias to new.
-            if (!clipPool.isEmpty()) System.out.println("[Ghost] Loaded " + clipPool.size() + " ghost clips from disk");
-        } catch (Exception ex) {
-            System.out.println("[Ghost] Load pool failed: " + ex.getMessage());
-        }
-    }
-
-    // Periodic reshuffle: every 10 min, swap ~50 random pool entries for ~50 random disk files
-    // not already in pool. This is what lets a year-old clip appear mid-session without rejoining.
-    // Only runs if there are more files on disk than in pool, and never evicts a currently playing clip.
-    private static void refreshPool(Minecraft mc) {
-        try {
-            var provider = mc.level.registryAccess();
-            var files = GhostClipStorage.listFiles();
-            if (files.size() <= clipPool.size()) return;
-            java.util.Collections.shuffle(files);
-            // Build set of timestamps already in pool for quick check
-            var inPool = new java.util.HashSet<Long>();
-            for (var c : clipPool) inPool.add(c.timestamp());
-            var playingFrames = new java.util.HashSet<>();
-            for (var g : activeGhosts) playingFrames.add(g.frames);
-            int swapped = 0;
-            for (var f : files) {
-                if (swapped >= 50) break;
-                // Don't try to parse timestamp from filename to skip - filename is now
-                // second-resolution (18:09:11) while NBT timestamp is millis (18:09:11.722),
-                // so filename ts would never equal inPool ts. Load and check the real NBT timestamp below.
-                var c = GhostClipStorage.load(f, provider);
-                if (c == null) continue;
-                if (inPool.contains(c.timestamp())) continue;
-                // Evict a random non-playing entry to make room, then add the new old clip
-                var evictable = new ArrayList<Integer>();
-                for (int i = 0; i < clipPool.size(); i++) {
-                    if (!playingFrames.contains(clipPool.get(i).frames())) evictable.add(i);
-                }
-                if (evictable.isEmpty()) continue;
-                int evictIdx = evictable.get((int)(Math.random() * evictable.size()));
-                clipPool.remove(evictIdx);
-                clipPool.add(c);
-                inPool.add(c.timestamp());
-                swapped++;
-            }
-            if (swapped > 0) System.out.println("[Ghost] Pool reshuffled - swapped in " + swapped + " random old clips from disk (pool now " + clipPool.size() + ", disk " + files.size() + ")");
-        } catch (Exception ex) {
-            System.out.println("[Ghost] Pool refresh failed: " + ex.getMessage());
-        }
-    }
-
     // Configurable particles on fade in/out - Dark Souls phantom materialise / dissolve.
     // Preserve the original 1 -> max ramp; a quantity of 0 disables emission entirely.
     private static GhostConfig.FadeParticle particleDebugLastType = null;
@@ -672,9 +578,7 @@ public class ClientHandler {
         }
     }
 
-    private static void trySpawnGhosts(Minecraft mc, LocalPlayer p) {
-        // Pool cap is 200 (see loadClipPool) - 200 now means "all loaded clips", not unlimited.
-        // Old code: maxRaw > 50 ? MAX_VALUE (51 = Unlimited) - misleading, pool can never hold more than 200.
+    static void spawnSelected(Minecraft mc, LocalPlayer p) {
         int max = GhostConfig.MAX_GHOSTS.get();
         if (activeGhosts.size() >= max) return;
         if (clipPool.isEmpty()) return;
@@ -740,9 +644,10 @@ public class ClientHandler {
                 System.out.println("[Ghost] Save on logout failed: " + ex.getMessage());
             }
             // Clear in-memory state so next world reloads fresh from disk
+            Playback.close();
+            spawnTimer = 0;
             activeGhosts.clear();
             clipPool.clear();
-            clipsLoaded = false;
             lastPoolRefreshTick = 0;
             tickCounter = 0;
             // Clear recording context and Random countdown for the next world.
@@ -771,13 +676,13 @@ public class ClientHandler {
             if (mc.isSingleplayer() && mc.getSingleplayerServer() != null && !mc.getSingleplayerServer().isPublished()
                     && mc.screen != null && mc.screen.isPauseScreen()) return;
 
-            // Load pool once
-            loadClipPool(mc);
-            // Shuffle pool across all time: every 10 min (12000 ticks) swap in random old clips
+            // Process one ready clip per tick
+            Playback.tick(mc);
+            // Reconcile external recording changes every 10 minutes
             tickCounter++;
             if (tickCounter - lastPoolRefreshTick >= 12000) {
                 lastPoolRefreshTick = tickCounter;
-                refreshPool(mc);
+                Playback.refresh();
             }
 
             // K = open GUI config menu (sliders)
@@ -902,7 +807,7 @@ public class ClientHandler {
             int interval = GhostConfig.PLAYBACK_INTERVAL_SECONDS.get() * 20;
             if (spawnTimer >= interval) {
                 spawnTimer = 0;
-                trySpawnGhosts(mc, p);
+                Playback.request(mc, p);
             }
         }
 
